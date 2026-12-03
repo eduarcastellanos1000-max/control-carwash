@@ -1,5 +1,5 @@
 // Permite abrir la app aunque no haya señal (las fotos quedan en cola y se suben después).
-const CACHE = 'carwash-v1';
+const CACHE = 'carwash-v2';
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', 'index.html', 'app.js', 'config.js', 'manifest.json', 'icon.svg'])).then(() => self.skipWaiting()));
 });
