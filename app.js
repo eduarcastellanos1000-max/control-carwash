@@ -110,9 +110,18 @@ function mezclar(r){r=r||{};return {...DEF,...r,ubic:{...DEF.ubic,...(r.ubic||{}
 async function cargarCfg(){try{const r=await B.getCfg();if(r){cfg=mezclar(r);LS.set('cw_cfg',cfg)}}catch(e){console.warn('config',e)}}
 
 /* ---------- Inventario (niveles compartidos) ---------- */
+// Productos tipo "pct": {pct: nivel del que está en uso, extra: cuántos más llenos/sin abrir hay}
+// Productos tipo "cant": un número simple (cuántos hay).
 let inv={};
+function nivelDe(id){const v=inv[id];if(v&&typeof v==='object')return {pct:Number(v.pct)||0,extra:Number(v.extra)||0};return {pct:Number(v)||0,extra:0}}
 async function cargarInv(){try{inv=(await B.getInv())||{}}catch(e){console.warn('inventario',e)}}
-async function guardarNivel(id,val){
+async function guardarPct(id,campo,valor){
+  const nuevo={...nivelDe(id),[campo]:valor};
+  inv={...inv,[id]:nuevo};
+  try{await B.setInv(inv);await B.insert('inv_mov',{id:uid(),hora:new Date().toISOString(),trabajador:nombre||'Dueño',producto:id,tipo:'ajuste',valor:campo==='pct'?valor:nuevo.pct,nota:campo==='extra'?`${valor} de más sin abrir`:null})}
+  catch(e){console.error(e);toast('No se pudo guardar',true)}
+}
+async function guardarCantidad(id,val){
   inv={...inv,[id]:val};
   try{await B.setInv(inv);await B.insert('inv_mov',{id:uid(),hora:new Date().toISOString(),trabajador:nombre||'Dueño',producto:id,tipo:'ajuste',valor:val,nota:null})}
   catch(e){console.error(e);toast('No se pudo guardar',true)}
@@ -128,8 +137,10 @@ function pintarInventario(volver){
   const pct=cfg.productos.filter(p=>p.tipo==='pct'),cant=cfg.productos.filter(p=>p.tipo==='cant');
   c.innerHTML=`
     <h3 style="margin-top:0">Niveles</h3>
-    ${pct.map(p=>{const v=inv[p.id]??0;return `<div class="pq"><div class="row2" style="margin:0;align-items:center"><b>${esc(p.nombre)}</b><span style="text-align:right;font-weight:700">${v}%</span></div>
-      <div class="row2" style="grid-template-columns:repeat(4,1fr)">${[25,50,75,100].map(n=>`<button type="button" class="btn${v===n?' pri':''}" data-pct="${p.id}:${n}" style="min-height:40px;font-size:15px">${n}</button>`).join('')}</div></div>`}).join('')}
+    ${pct.map(p=>{const {pct:v,extra:ex}=nivelDe(p.id);return `<div class="pq"><div class="row2" style="margin:0;align-items:center"><b>${esc(p.nombre)}</b><span style="text-align:right;font-weight:700">${v}%</span></div>
+      <div class="row2" style="grid-template-columns:repeat(4,1fr)">${[25,50,75,100].map(n=>`<button type="button" class="btn${v===n?' pri':''}" data-pct="${p.id}:${n}" style="min-height:40px;font-size:15px">${n}</button>`).join('')}</div>
+      <div class="row2" style="margin-top:10px;align-items:center"><small style="color:var(--mut);font-weight:600">De más, sin abrir</small>
+      <span class="row2" style="margin:0;grid-template-columns:40px 1fr 40px;gap:4px"><button type="button" class="btn" data-extra="${p.id}:-1" style="min-height:40px">−</button><input data-inpx="${p.id}" type="number" min="0" value="${ex}" style="text-align:center"><button type="button" class="btn" data-extra="${p.id}:1" style="min-height:40px">+</button></span></div></div>`}).join('')}
     ${cant.length?`<h3>Cantidades</h3>${cant.map(p=>{const v=inv[p.id]??0;return `<div class="pq"><div class="row2" style="margin:0;align-items:center"><b>${esc(p.nombre)}</b>
       <span class="row2" style="margin:0;grid-template-columns:40px 1fr 40px;gap:4px"><button type="button" class="btn" data-cant="${p.id}:-1" style="min-height:40px">−</button><input data-inp="${p.id}" type="number" min="0" value="${v}" style="text-align:center"><button type="button" class="btn" data-cant="${p.id}:1" style="min-height:40px">+</button></span></div></div>`}).join('')}`:''}
     <h3>Derrame o desperdicio</h3>
@@ -140,11 +151,14 @@ function pintarInventario(volver){
     </form>`;
   c.onclick=async e=>{
     const bp=e.target.closest('[data-pct]');
-    if(bp){const [id,n]=bp.dataset.pct.split(':');await guardarNivel(id,Number(n));return pintarInventario(volver)}
+    if(bp){const [id,n]=bp.dataset.pct.split(':');await guardarPct(id,'pct',Number(n));return pintarInventario(volver)}
+    const bx=e.target.closest('[data-extra]');
+    if(bx){const [id,d]=bx.dataset.extra.split(':');const v=Math.max(0,nivelDe(id).extra+Number(d));await guardarPct(id,'extra',v);return pintarInventario(volver)}
     const bc=e.target.closest('[data-cant]');
-    if(bc){const [id,d]=bc.dataset.cant.split(':');const v=Math.max(0,(inv[id]??0)+Number(d));await guardarNivel(id,v);return pintarInventario(volver)}
+    if(bc){const [id,d]=bc.dataset.cant.split(':');const v=Math.max(0,(inv[id]??0)+Number(d));await guardarCantidad(id,v);return pintarInventario(volver)}
   };
-  $$('input[data-inp]',c).forEach(inp=>inp.onchange=async()=>{await guardarNivel(inp.dataset.inp,Math.max(0,Number(inp.value)||0));pintarInventario(volver)});
+  $$('input[data-inpx]',c).forEach(inp=>inp.onchange=async()=>{await guardarPct(inp.dataset.inpx,'extra',Math.max(0,Number(inp.value)||0));pintarInventario(volver)});
+  $$('input[data-inp]',c).forEach(inp=>inp.onchange=async()=>{await guardarCantidad(inp.dataset.inp,Math.max(0,Number(inp.value)||0));pintarInventario(volver)});
   $('#fd').onsubmit=async e=>{
     e.preventDefault();
     const pid=$('#d_p').value,nota=$('#d_n').value.trim();
@@ -454,7 +468,7 @@ async function dueno(){
 function renderInventarioDueno(movs){
   const pct=cfg.productos.filter(p=>p.tipo==='pct'),cant=cfg.productos.filter(p=>p.tipo==='cant');
   return `<h3 style="margin-top:0">Niveles actuales</h3>
-    ${pct.map(p=>`<div class="hb"><span>${esc(p.nombre)}</span><i style="width:${inv[p.id]??0}%"></i><b>${inv[p.id]??0}%</b></div>`).join('')}
+    ${pct.map(p=>{const {pct:v,extra:ex}=nivelDe(p.id);return `<div class="hb"><span>${esc(p.nombre)}</span><i style="width:${v}%"></i><b>${v}%</b></div>${ex?`<p class="empty" style="margin:-4px 0 6px;text-align:left">+${ex} de más sin abrir</p>`:''}`}).join('')}
     ${cant.length?`<div class="kpis" style="margin-top:10px">${cant.map(p=>`<div class="kpi"><small>${esc(p.nombre)}</small><div class="num">${inv[p.id]??0}</div></div>`).join('')}</div>`:''}
     <h3>Movimientos del día</h3>
     ${movs.length?`<ul class="al">${movs.map(m=>{const p=cfg.productos.find(x=>x.id===m.producto);return `<li class="${m.tipo==='derrame'?'bad':'ok'}">${hhmm(new Date(m.hora))} · ${esc(p?p.nombre:m.producto)} — ${m.tipo==='derrame'?'Derrame/desperdicio: '+esc(m.nota||''):'Ajuste a '+esc(m.valor)}${m.trabajador?' · '+esc(m.trabajador):''}</li>`}).join('')}</ul>`:'<p class="empty">Sin movimientos este día.</p>'}
