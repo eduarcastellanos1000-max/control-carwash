@@ -41,6 +41,11 @@ alter table eventos enable row level security;
 alter table lavados enable row level security;
 alter table config  enable row level security;
 
+-- Permisos de la app (los proyectos nuevos de Supabase no los dan solos)
+grant usage on schema public to anon;
+grant select, insert on public.eventos, public.lavados to anon;
+grant select, insert, update on public.config to anon;
+
 -- La app puede agregar y leer registros, pero NO puede borrarlos ni cambiarlos.
 create policy "app agrega eventos" on eventos for insert to anon with check (true);
 create policy "app lee eventos"    on eventos for select to anon using (true);
